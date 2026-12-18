@@ -13,6 +13,7 @@ import { notFound } from "./middlewares/notFound.js";
 import { createGlobalLimiter } from "./middlewares/rateLimit.js";
 import { requestId } from "./middlewares/requestId.js";
 import v1Routes from "./versions/v1/index.js";
+import { stripeWebhook } from "./versions/v1/controllers/orders.controller.js";
 import { LOCAL_PATH, storageMode } from "./features/uploads/uploads.service.js";
 
 export function createApp() {
@@ -21,6 +22,9 @@ export function createApp() {
   app.set("trust proxy", env.TRUST_PROXY);
   app.use(helmet());
   app.use(cors({ origin: env.CLIENT_ORIGIN, credentials: true }));
+  // Stripe's webhook needs the body exactly as sent, to check its signature,
+  // so it is read raw here, before the JSON parser and the rate limiter.
+  app.post(`${config.api.root}${config.api.version}/storefront/payments/stripe/webhook`, express.raw({ type: "application/json", limit: "1mb" }), stripeWebhook);
   app.use(express.json({ limit: "1mb" }));
   app.use(cookieParser());
 

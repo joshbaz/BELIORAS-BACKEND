@@ -2,6 +2,7 @@
 
 import * as orders from "../../../features/orders/orders.service.js";
 import { requestMeta } from "../../../features/audit/audit.js";
+import { isStripeConfigured, stripeTestMode, verifyWebhook } from "../../../features/payments/stripe.js";
 
 /**
  * Orders for shoppers and staff. Who is asking decides what they may see:
@@ -25,7 +26,33 @@ export async function simulatePayment(req, res) {
 }
 
 export async function paymentConfig(req, res) {
-  res.json({ data: { simulated: orders.paymentsSimulated() } });
+  res.json({ data: { simulated: orders.paymentsSimulated(), provider: isStripeConfigured() ? "stripe" : null, testMode: isStripeConfigured() && stripeTestMode() } });
+}
+
+/** The Stripe page to pay this order on: `{ url }`. */
+export async function startPayment(req, res) {
+  res.json({ data: await orders.startPayment(req.params.id, who(req)) });
+}
+
+/** Back from Stripe: `{ order, payment }`, with payment "paid" once Stripe says so. */
+export async function confirmPayment(req, res) {
+  res.json({ data: await orders.confirmReturn(req.params.id, req.body, who(req)) });
+}
+
+/**
+ * Stripe's webhook. The body arrives raw (see app.js): the signature is over
+ * the exact bytes Stripe sent. A 400 for a bad signature; a 500 when handling
+ * fails, so Stripe retries it later.
+ */
+export async function stripeWebhook(req, res) {
+  let event;
+  try {
+    event = verifyWebhook(req.body, req.get("stripe-signature"));
+  } catch {
+    return res.status(400).json({ error: { code: "BAD_REQUEST", message: "Invalid Stripe signature." } });
+  }
+  await orders.handleStripeEvent(event);
+  res.json({ received: true });
 }
 
 export async function listMyOrders(req, res) {

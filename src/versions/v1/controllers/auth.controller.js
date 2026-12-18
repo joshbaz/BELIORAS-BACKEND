@@ -117,6 +117,11 @@ export async function setStaffStatus(req, res) {
   res.json({ data: user });
 }
 
+/** POST /auth/staff/:id/password-reset — a temporary password for a colleague who forgot theirs. */
+export async function resetStaffPassword(req, res) {
+  res.json({ data: await auth.resetStaffPassword(req.params.id, req.user, auth.requestMeta(req)) });
+}
+
 /** POST /auth/change-password — replace the caller's own password. */
 export async function changePassword(req, res) {
   const realm = req.user.realm;

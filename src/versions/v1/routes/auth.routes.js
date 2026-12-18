@@ -11,6 +11,7 @@ import {
   logout,
   logoutAll,
   setStaffStatus,
+  resetStaffPassword,
   updateStaffRole,
   refreshSession,
   register,
@@ -111,6 +112,17 @@ router.patch(
   requireAccess("team:edit"),
   validate(staffStatusSchema),
   setStaffStatus,
+);
+// A colleague forgot their password: a temporary one, shown once, that they
+// must replace at their next sign-in. Rate limited like every other password
+// route.
+router.post(
+  "/staff/:id/password-reset",
+  authenticate,
+  requireBoundary,
+  requireAccess("team:edit"),
+  passwordLimiter,
+  resetStaffPassword,
 );
 
 export default router;

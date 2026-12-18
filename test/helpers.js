@@ -19,6 +19,11 @@ process.env.SESSION_CACHE_TTL = process.env.SESSION_CACHE_TTL ?? "60s";
 // when the developer's .env carries ImageKit keys.
 process.env.IMAGEKIT_PRIVATE_KEY = "";
 process.env.UPLOAD_DIR = process.env.TEST_UPLOAD_DIR ?? "uploads-test";
+// Tests never send real email, even when the developer's .env has a ZeptoMail token.
+process.env.ZEPTOMAIL_TOKEN = "";
+// …nor reach Stripe: checkout uses the payment stand-in.
+process.env.STRIPE_SECRET_KEY = "";
+process.env.STRIPE_WEBHOOK_SECRET = "";
 
 import request from "supertest";
 

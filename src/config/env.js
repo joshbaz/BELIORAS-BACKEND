@@ -31,12 +31,28 @@ const envSchema = z.object({
   IMAGEKIT_PRIVATE_KEY: z.string().optional(),
   IMAGEKIT_URL_ENDPOINT: z.string().url().optional(),
   UPLOAD_DIR: z.string().default("uploads"),
+  // Stripe (src/features/payments/stripe.js). The secret key (sk_test_… while
+  // testing, sk_live_… in production) and the webhook's signing secret
+  // (whsec_…). With the key set, checkout pays on Stripe.
+  STRIPE_SECRET_KEY: z.string().optional(),
+  STRIPE_WEBHOOK_SECRET: z.string().optional(),
   // The development payment stand-in (POST /checkout/:id/simulate-payment).
-  // On by default outside production and refused in production unless set,
-  // because it marks an order paid without any money moving.
+  // On by default outside production when Stripe is not connected, and
+  // refused in production unless set, because it marks an order paid without
+  // any money moving.
   PAYMENTS_SIMULATED: z.enum(["true", "false"]).optional(),
   // How long an unpaid order holds its stock before it lapses and is cancelled.
   ORDER_PAYMENT_TTL_MINUTES: z.coerce.number().int().positive().default(30),
+  // Email (src/features/emails/mailer.js) goes through ZeptoMail's HTTPS API:
+  // its Send Mail token (ZeptoMail → Mail Agents → SMTP/API → API). Without a
+  // token nothing is sent and emails wait in the outbox. Use api.zeptomail.eu
+  // (or .in) for an account on that data centre.
+  ZEPTOMAIL_TOKEN: z.string().optional(),
+  ZEPTOMAIL_API_URL: z.string().url().default("https://api.zeptomail.com/v1.1/email"),
+  // The sender, on a domain verified in the Mail Agent, and where replies go
+  // (the store's support address from Settings when unset).
+  MAIL_FROM: z.string().min(1).default("Belioras <info@belioras.com>"),
+  MAIL_REPLY_TO: z.string().optional(),
   RATE_LIMIT_ENABLED: z
     .enum(["true", "false"])
     .default("true")

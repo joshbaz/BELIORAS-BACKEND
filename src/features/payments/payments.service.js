@@ -4,17 +4,17 @@ import transactionsSeed from "./seed.json" with { type: "json" };
 import { prisma } from "../../db/prisma.js";
 import { nextValue } from "../orders/counters.js";
 import { round2 } from "../orders/pricing.js";
+import { refundPayment } from "./stripe.js";
 
 /**
  * Money against orders: charges and refunds, as transaction records.
  *
- * No provider is connected yet. `simulateCharge` and `refund` succeed at once
- * and write the same records a Stripe / Mollie / PayPal webhook will, so the
- * order, its invoice, Transactions and Reports already behave as they will for
- * real. The simulated charge is reachable only where `PAYMENTS_SIMULATED` is on
- * (never in production by default), because it marks an order paid with no
- * money moving. A real provider replaces `simulateCharge` with its webhook and
- * `refund` with its refund call; everything downstream stays.
+ * With Stripe connected (`stripe.js`), a charge is recorded when Stripe says
+ * the shopper paid (`recordStripeCharge`), and a refund is made at Stripe
+ * first (`refundAtProvider`) and recorded after. Without it, outside
+ * production, `simulateCharge` stands in and refunds of simulated charges are
+ * records only — reachable only where `PAYMENTS_SIMULATED` is on, because it
+ * marks an order paid with no money moving.
  */
 
 export const SEED_TRANSACTIONS = transactionsSeed;
@@ -56,6 +56,52 @@ export async function simulateCharge(db, order, methodId = "card") {
   });
 }
 
+/**
+ * A Stripe payment, recorded once: Stripe's payment id is the key, so the
+ * webhook and the return page can both report it. Returns the existing record
+ * when it is already there, with `created: false`.
+ */
+export async function recordStripeCharge(db, orderId, payment) {
+  const existing = await db.transaction.findFirst({ where: { provider: "stripe", providerRef: payment.paymentIntentId, type: "charge" } });
+  if (existing) return { txn: existing, created: false };
+  const txn = await db.transaction.create({
+    data: {
+      id: await nextTxnId(db),
+      orderId,
+      provider: "stripe",
+      providerRef: payment.paymentIntentId,
+      type: "charge",
+      status: "succeeded",
+      amount: payment.amount,
+      currency: "EUR",
+      fee: payment.fee ?? feeFor("stripe", payment.amount),
+      method: payment.method ?? { type: "card" },
+      simulated: false,
+    },
+  });
+  return { txn, created: true };
+}
+
+/**
+ * Gives money back at the payment provider, before anything is recorded, so a
+ * refund that fails at Stripe changes nothing here. The key is the order, what
+ * was refunded so far and this amount: a retry after a failed save asks Stripe
+ * the same question and gets the same refund back, never a second one.
+ * Simulated charges move no money, so they need nothing here.
+ */
+export async function refundAtProvider(db, orderId, amount, reason) {
+  const { charges, refunded } = await paymentsFor(db, orderId);
+  const parent = charges.at(-1);
+  if (!parent || parent.simulated || parent.provider !== "stripe") return null;
+  const r = await refundPayment({
+    paymentIntentId: parent.providerRef,
+    amount,
+    reason,
+    key: `refund:${orderId}:${Math.round(refunded * 100)}:${Math.round(amount * 100)}`,
+  });
+  return r.id;
+}
+
 /** Money taken for an order and already given back. */
 export async function paymentsFor(db, orderId) {
   const txns = await db.transaction.findMany({ where: { orderId, status: "succeeded" }, orderBy: { createdAt: "asc" } });
@@ -65,8 +111,11 @@ export async function paymentsFor(db, orderId) {
   return { charges, charged, refunded, refundable: round2(Math.max(0, charged - refunded)) };
 }
 
-/** Gives money back against an order's latest charge, through the same provider. */
-export async function refund(db, orderId, amount, reason) {
+/**
+ * Records money given back against an order's latest charge. For a real
+ * charge, `providerRef` is the refund `refundAtProvider` already made.
+ */
+export async function refund(db, orderId, amount, reason, providerRef = null) {
   const { charges } = await paymentsFor(db, orderId);
   const parent = charges.at(-1);
   if (!parent) return null;
@@ -75,7 +124,7 @@ export async function refund(db, orderId, amount, reason) {
       id: await nextTxnId(db),
       orderId,
       provider: parent.provider,
-      providerRef: `re_sim_${Date.now().toString(36)}`,
+      providerRef: providerRef ?? `re_sim_${Date.now().toString(36)}`,
       type: "refund",
       status: "succeeded",
       amount: round2(amount),

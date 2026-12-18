@@ -390,37 +390,39 @@ model Setting {
 /// to-review (delivered) → reviewed, or cancelled / refunded. Orders in to-pay
 /// and to-ship hold their units: available = on hand − held.
 model Order {
-  id              String    @id @map("_id")
-  userId          String?
-  email           String
-  name            String?
-  phone           String?
-  items           Json
-  subtotal        Float
-  discount        Float
-  shipping        Float
-  tax             Float
-  total           Float
-  couponCode      String?
-  country         String?
-  shippingAddress String?
-  status          String
+  id               String    @id @map("_id")
+  userId           String?
+  email            String
+  name             String?
+  phone            String?
+  items            Json
+  subtotal         Float
+  discount         Float
+  shipping         Float
+  tax              Float
+  total            Float
+  couponCode       String?
+  country          String?
+  shippingAddress  String?
+  status           String
   /// Unique by construction (issued once from `Counter`), not by index: a
   /// MongoDB unique index would treat every unpaid order's missing number as
   /// the same value and refuse the second one.
-  invoiceNumber   String?
-  paymentMethod   String?
-  paidAt          DateTime?
-  shippedAt       DateTime?
-  deliveredAt     DateTime?
-  trackingRef     String?
-  carrier         String?
-  cancelReason    String?
-  stockDeductedAt DateTime?
-  stockReturnedAt DateTime?
-  creditNotes     Json
-  createdAt       DateTime  @default(now())
-  updatedAt       DateTime  @updatedAt
+  invoiceNumber    String?
+  paymentMethod    String?
+  /// The Stripe Checkout Session the shopper is paying through, while unpaid.
+  paymentSessionId String?
+  paidAt           DateTime?
+  shippedAt        DateTime?
+  deliveredAt      DateTime?
+  trackingRef      String?
+  carrier          String?
+  cancelReason     String?
+  stockDeductedAt  DateTime?
+  stockReturnedAt  DateTime?
+  creditNotes      Json
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
 
   @@index([userId])
   @@index([email])
@@ -449,6 +451,7 @@ model Transaction {
   createdAt     DateTime @default(now())
 
   @@index([orderId])
+  @@index([providerRef])
   @@map("transactions")
 }
 
@@ -472,18 +475,28 @@ model Coupon {
   @@map("coupons")
 }
 
-/// An email the shop would send, queued until a mail provider is connected.
+/// An email the shop sends: queued here, then delivered through ZeptoMail.
 model Email {
-  id        String   @id @default(auto()) @map("_id") @db.ObjectId
-  type      String
-  to        String
-  subject   String
-  orderId   String?
-  data      Json
-  status    String   @default("queued")
-  createdAt DateTime @default(now())
+  id            String    @id @default(auto()) @map("_id") @db.ObjectId
+  type          String
+  to            String
+  subject       String
+  orderId       String?
+  data          Json
+  /// queued → sending → sent, or failed (retried with a growing wait until
+  /// `attempts` runs out). "Sent" means ZeptoMail accepted it, not the inbox.
+  status        String    @default("queued")
+  attempts      Int?
+  nextAttemptAt DateTime?
+  sentAt        DateTime?
+  /// Why the last send failed, in ZeptoMail's words (never the content).
+  error         String?
+  /// ZeptoMail's request id, to match a bounce report to the email.
+  providerId    String?
+  createdAt     DateTime  @default(now())
 
   @@index([orderId])
+  @@index([status])
   @@map("emails")
 }
 

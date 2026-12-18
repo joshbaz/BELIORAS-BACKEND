@@ -17,7 +17,7 @@ import { prisma } from "../../db/prisma.js";
 const SECTION = {
   LOGIN: "auth", LOGIN_FAILED: "auth", LOGOUT: "auth", LOGOUT_ALL: "auth", PASSWORD_CHANGE: "auth",
   PASSWORD_RESET_REQUEST: "auth", PASSWORD_RESET: "auth", PROFILE_UPDATE: "auth", PREFERENCES_UPDATE: "auth", REGISTER: "auth",
-  STAFF_CREATE: "team", STAFF_ROLE_CHANGE: "team", STAFF_STATUS_CHANGE: "team", ROLE_CREATE: "team", ROLE_UPDATE: "team", ROLE_DELETE: "team",
+  STAFF_CREATE: "team", STAFF_ROLE_CHANGE: "team", STAFF_STATUS_CHANGE: "team", STAFF_PASSWORD_RESET: "team", ROLE_CREATE: "team", ROLE_UPDATE: "team", ROLE_DELETE: "team",
   SIZE_GUIDE_UPDATE: "sizes", SIZE_GUIDE_RESET: "sizes", SIZE_CREATE: "sizes", SIZE_RENAME: "sizes", SIZE_DELETE: "sizes", SIZE_RESET: "sizes",
   CATEGORY_CREATE: "categories", CATEGORY_UPDATE: "categories", CATEGORY_DELETE: "categories", CATEGORY_REORDER: "categories", CATEGORY_RESET: "categories",
   COLOR_CREATE: "categories", COLOR_UPDATE: "categories", COLOR_DELETE: "categories", COLOR_RESET: "categories",
@@ -53,6 +53,7 @@ export function describe(action, m = {}, subject = null) {
     case "STAFF_CREATE": return `Added ${who} to the team${m.role ? ` as ${m.role}` : ""}`;
     case "STAFF_ROLE_CHANGE": return `Changed ${who}'s role from ${m.from} to ${m.to}`;
     case "STAFF_STATUS_CHANGE": return m.status === "suspended" ? `Removed ${who}'s access` : `Restored ${who}'s access`;
+    case "STAFF_PASSWORD_RESET": return `Reset ${who}'s password`;
     case "ROLE_CREATE": return `Created role ${m.id}`;
     case "ROLE_UPDATE": return `Updated role ${m.id}`;
     case "ROLE_DELETE": return `Deleted role ${m.id}`;
@@ -107,7 +108,7 @@ export function describe(action, m = {}, subject = null) {
   }
 }
 
-const ACTED_BY_OTHER = new Set(["STAFF_CREATE", "STAFF_ROLE_CHANGE", "STAFF_STATUS_CHANGE"]);
+const ACTED_BY_OTHER = new Set(["STAFF_CREATE", "STAFF_ROLE_CHANGE", "STAFF_STATUS_CHANGE", "STAFF_PASSWORD_RESET"]);
 
 /** Staff activity, newest first, shaped as the Activity page reads it. */
 export async function listActivity({ limit = 2000 } = {}) {

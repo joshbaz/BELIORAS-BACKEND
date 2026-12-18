@@ -10,6 +10,8 @@ import { logger, redactUrl } from "./core/logger.js";
 import { initSocket } from "./sockets/index.js";
 import { expireUnpaidOrders } from "./features/orders/orders.service.js";
 import { sendDueCampaigns } from "./features/marketing/marketing.service.js";
+import { deliverQueued } from "./features/emails/emails.service.js";
+import { isMailConfigured } from "./features/emails/mailer.js";
 
 const app = createApp();
 const server = http.createServer(app);
@@ -40,17 +42,23 @@ async function main() {
       "Belioras API started",
     );
     logger.info("Socket.IO attached");
+    if (isMailConfigured()) logger.info({ api: new URL(env.ZEPTOMAIL_API_URL).host, from: env.MAIL_FROM }, "Email: ZeptoMail connected");
+    else logger.warn("Email: not connected (set ZEPTOMAIL_TOKEN). Emails wait in the outbox.");
   });
 
   // Once a minute; `unref` so it never keeps the process alive:
   //   - unpaid orders past their payment window are marked cancelled and the
   //     shopper told (their stock is already back on sale — holds lapse by time);
-  //   - scheduled newsletter campaigns that are due are sent.
+  //   - scheduled newsletter campaigns that are due are sent;
+  //   - the email outbox is sent (queued emails, and failed ones due a retry).
   const sweep = () =>
     Promise.all([
       expireUnpaidOrders().then((ids) => ids.length && logger.info({ ids }, "Expired unpaid orders")),
       sendDueCampaigns().then((ids) => ids.length && logger.info({ ids }, "Sent scheduled campaigns")),
-    ]).catch((err) => logger.error({ err }, "Background sweep failed"));
+    ])
+      .then(() => deliverQueued())
+      .then((n) => n && logger.info({ sent: n }, "Sent emails"))
+      .catch((err) => logger.error({ err }, "Background sweep failed"));
   sweep();
   setInterval(sweep, 60_000).unref();
 }

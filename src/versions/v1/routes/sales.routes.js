@@ -10,6 +10,8 @@ import {
   listCoupons,
   listEmailsHandler,
   listTransactionsHandler,
+  mailerStatusHandler,
+  retryEmailHandler,
   updateCoupon,
   updateSettings,
 } from "../controllers/sales.controller.js";
@@ -42,6 +44,8 @@ router.delete("/coupons/:id", ...staffIn, requireAccess("discounts:edit"), delet
 
 router.get("/transactions", ...staffIn, requireAccess("transactions:view", "orders:view"), listTransactionsHandler);
 router.get("/emails", ...staffIn, listEmailsHandler);
+router.get("/emails/status", ...staffIn, mailerStatusHandler);
+router.post("/emails/:id/retry", ...staffIn, requireAccess("orders:edit"), retryEmailHandler);
 
 router.get("/settings", ...staffIn, getSettings);
 router.patch("/settings", ...staffIn, maySaveSettings, validate(settingsPatchSchema), updateSettings);

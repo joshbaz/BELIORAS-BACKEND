@@ -606,3 +606,62 @@ describe("suspending a staff account", () => {
     assert.equal(row.status, "suspended");
   });
 });
+
+describe("resetting a colleague's password", () => {
+  const reset = (id, bearer) =>
+    api().then((request) => request.post(`/api/v1/admin/auth/staff/${id}/password-reset`).set("Authorization", bearer));
+
+  it("gives a temporary password, ends their sessions, and makes them choose a new one", async () => {
+    const { user, email: memberEmail, password: oldPassword } = await seedStaff({ role: "support" });
+    const { email, password } = await seedStaff({ role: "super-admin" });
+    const adminBearer = authenticateAs(await login(email, password));
+    const memberToken = authenticateAs(await login(memberEmail, oldPassword));
+
+    const res = await reset(user.id, adminBearer);
+    assert.equal(res.status, 200);
+    const temporary = res.body.data.temporaryPassword;
+    assert.match(temporary, /^[A-Za-z2-9]{4}-[A-Za-z2-9]{4}-[A-Za-z2-9]{4}$/);
+    assert.equal(res.body.data.user.mustChangePassword, true);
+    assert.equal(res.body.data.user.passwordHash, undefined, "the hash never leaves the server");
+
+    // Signed out everywhere, and the old password no longer works.
+    const me = await api().then((request) => request.get("/api/v1/admin/auth/me").set("Authorization", memberToken));
+    assert.equal(me.status, 401);
+    assert.equal((await login(memberEmail, oldPassword)).status, 401);
+
+    // The temporary one does, flagged for a change.
+    const fresh = await login(memberEmail, temporary);
+    assert.equal(fresh.status, 200);
+    assert.equal(fresh.body.data.user.mustChangePassword, true);
+  });
+
+  it("refuses the caller's own account", async () => {
+    const { user, email, password } = await seedStaff({ role: "super-admin" });
+    const res = await reset(user.id, authenticateAs(await login(email, password)));
+    assert.equal(res.status, 403);
+  });
+
+  it("refuses the Administrator's account", async () => {
+    const owner = await seedStaff({ role: "super-admin" });
+    const other = await seedStaff({ role: "super-admin" });
+    const res = await reset(owner.user.id, authenticateAs(await login(other.email, other.password)));
+    assert.equal(res.status, 403);
+    assert.equal((await login(owner.email, owner.password)).status, 200, "their password is unchanged");
+  });
+
+  it("refuses a suspended account", async () => {
+    const { prisma } = await import("../src/db/prisma.js");
+    const { user } = await seedStaff({ role: "support" });
+    await prisma.user.update({ where: { id: user.id }, data: { status: "suspended" } });
+    const { email, password } = await seedStaff({ role: "super-admin" });
+    const res = await reset(user.id, authenticateAs(await login(email, password)));
+    assert.equal(res.status, 409);
+  });
+
+  it("refuses someone who may not edit the team", async () => {
+    const { user } = await seedStaff({ role: "content" });
+    const { email, password } = await seedStaff({ role: "support" });
+    const res = await reset(user.id, authenticateAs(await login(email, password)));
+    assert.equal(res.status, 403);
+  });
+});

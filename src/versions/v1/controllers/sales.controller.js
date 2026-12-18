@@ -1,7 +1,8 @@
 /* Sales Controller: coupons, transactions, the email outbox, store settings */
 
 import * as coupons from "../../../features/coupons/coupons.service.js";
-import { listEmails } from "../../../features/emails/emails.service.js";
+import { listEmails, mailerStatus, retryEmail } from "../../../features/emails/emails.service.js";
+import { ApiError } from "../../../core/ApiError.js";
 import { listTransactions } from "../../../features/payments/payments.service.js";
 import { getStoreSettings, publicSettings, updateStoreSettings } from "../../../features/settings/settings.service.js";
 import { requestMeta } from "../../../features/audit/audit.js";
@@ -39,6 +40,15 @@ export async function listTransactionsHandler(req, res) {
 
 export async function listEmailsHandler(req, res) {
   res.json({ data: await listEmails({ orderId: req.query.orderId ? String(req.query.orderId) : undefined }) });
+}
+
+export async function mailerStatusHandler(req, res) {
+  res.json({ data: mailerStatus() });
+}
+
+export async function retryEmailHandler(req, res) {
+  if (!(await retryEmail(String(req.params.id)))) throw new ApiError("Only an email that failed can be sent again.", 409);
+  res.json({ data: { id: req.params.id, status: "queued" } });
 }
 
 export async function getSettings(req, res) {

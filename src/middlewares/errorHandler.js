@@ -49,6 +49,12 @@ export function errorHandler(err, req, res, next) {
       code = "INTERNAL_ERROR";
       message = "Something went wrong.";
     }
+  } else if (String(err?.type ?? "").startsWith("Stripe")) {
+    // Stripe refused or could not be reached (a refund on a disputed payment,
+    // a network failure). Its message says why; it never carries card data.
+    status = 502;
+    code = "PAYMENT_PROVIDER_ERROR";
+    message = `The payment provider couldn't complete this: ${err.message}`;
   } else {
     status = 500;
     code = "INTERNAL_ERROR";

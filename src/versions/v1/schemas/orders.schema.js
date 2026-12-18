@@ -39,6 +39,12 @@ export const simulatePaymentSchema = z
   .object({ method: z.enum(["card", "paypal"]).default("card"), email: email.optional() })
   .strict();
 
+export const startPaymentSchema = z.object({ email: email.optional() }).strict();
+
+export const confirmPaymentSchema = z
+  .object({ sessionId: z.string().trim().max(200).optional(), email: email.optional() })
+  .strict();
+
 export const cancelSchema = z.object({ reason: z.string().trim().max(500).nullable().optional(), email: email.optional() }).strict();
 
 export const statusSchema = z

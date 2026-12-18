@@ -8,7 +8,9 @@ import { audit } from "../audit/audit.js";
 import { assertRedeemable } from "../coupons/coupons.service.js";
 import { queueEmail } from "../emails/emails.service.js";
 import { orderMovements } from "../inventory/inventory.service.js";
-import { paymentsFor, refund as refundPayment, simulateCharge } from "../payments/payments.service.js";
+import { paymentsFor, recordStripeCharge, refund as refundPayment, refundAtProvider, simulateCharge } from "../payments/payments.service.js";
+import { createCheckoutSession, expireSession, isStripeConfigured, readSession } from "../payments/stripe.js";
+import { logger } from "../../core/logger.js";
 import { present as presentProduct } from "../products/products.service.js";
 import { ANY, onHandOf } from "../products/stock.js";
 import { getStoreSettings } from "../settings/settings.service.js";
@@ -62,8 +64,9 @@ const iso = (d) => (d ? new Date(d).toISOString() : null);
 
 export function present(order) {
   if (!order) return null;
+  const { paymentSessionId: _session, ...rest } = order;
   return {
-    ...order,
+    ...rest,
     paidAt: iso(order.paidAt),
     shippedAt: iso(order.shippedAt),
     deliveredAt: iso(order.deliveredAt),
@@ -253,9 +256,10 @@ export async function checkout(body, customer) {
 
 /* --------------------------------------------------------------- Payment -- */
 
+/** Whether the development stand-in takes payments: set by PAYMENTS_SIMULATED, else only without Stripe and outside production. */
 export function paymentsSimulated() {
   if (env.PAYMENTS_SIMULATED) return env.PAYMENTS_SIMULATED === "true";
-  return env.NODE_ENV !== "production";
+  return !isStripeConfigured() && env.NODE_ENV !== "production";
 }
 
 async function nextInvoiceNumber(db, prefix) {
@@ -303,9 +307,26 @@ async function confirmPayment(tx, order, charge) {
  * Returns the ids it cancelled.
  */
 export async function expireUnpaidOrders() {
-  const stale = await prisma.order.findMany({ where: { status: "to-pay", createdAt: { lt: paymentCutoff() } }, select: { id: true, email: true } });
+  const stale = await prisma.order.findMany({
+    where: { status: "to-pay", createdAt: { lt: paymentCutoff() } },
+    select: { id: true, email: true, paymentSessionId: true },
+  });
   const cancelled = [];
-  for (const { id, email } of stale) {
+  for (const { id, email, paymentSessionId } of stale) {
+    // Close its Stripe page first, so it cannot be paid once cancelled. If the
+    // shopper paid in the meantime, confirm it instead; if Stripe cannot be
+    // reached, try again on the next sweep.
+    if (paymentSessionId && isStripeConfigured()) {
+      try {
+        if ((await expireSession(paymentSessionId)) === "complete") {
+          await completeStripePayment(paymentSessionId);
+          continue;
+        }
+      } catch (err) {
+        logger.warn({ err, orderId: id }, "Could not close the order's Stripe session; will retry");
+        continue;
+      }
+    }
     const { count } = await prisma.order.updateMany({
       where: { id, status: "to-pay" },
       data: { status: "cancelled", cancelReason: "Payment was not completed in time" },
@@ -338,6 +359,131 @@ export async function simulatePayment(id, { method = "card" }, who) {
       return confirmPayment(tx, order, charge);
     }),
   );
+}
+
+/* ---------------------------------------------------------------- Stripe -- */
+
+/** When an unpaid order's hold on its pieces lapses. */
+const holdEnds = (order) => new Date(new Date(order.createdAt).getTime() + env.ORDER_PAYMENT_TTL_MINUTES * 60_000);
+
+/**
+ * The Stripe page to pay an unpaid order on. Pressing Pay again while that
+ * page is still open returns the same one, so an order never has two.
+ */
+export async function startPayment(id, who) {
+  if (!isStripeConfigured()) throw new ApiError("Online payment isn't available right now. Please try again shortly.", 503);
+  const order = await findFor(id, who);
+  if (normalizeStatus(order.status) !== "to-pay") throw new ApiError("This order is already paid, or it was cancelled.", 409);
+  const deadline = holdEnds(order);
+  if (deadline <= new Date()) {
+    throw new ApiError("This order wasn't paid in time and its pieces were released. Place it again from your bag.", 409);
+  }
+  if (order.paymentSessionId) {
+    const existing = await readSession(order.paymentSessionId);
+    if (existing.status === "paid") {
+      await completeStripePayment(order.paymentSessionId);
+      throw new ApiError("This order has already been paid.", 409);
+    }
+    if (existing.open && existing.url) return { url: existing.url };
+  }
+  // Stripe keeps a page open for at least 30 minutes; the sweep closes it
+  // sooner, when the hold ends.
+  const expiresAt = new Date(Math.max(Date.now() + 31 * 60_000, deadline.getTime()));
+  const session = await createCheckoutSession(order, { expiresAt });
+  await prisma.order.update({ where: { id: order.id }, data: { paymentSessionId: session.id } });
+  return { url: session.url };
+}
+
+/**
+ * Stripe says a session was paid: record the charge and confirm the order —
+ * once, however many times it is reported (webhook, return page, sweep).
+ * A payment that arrives after its order was cancelled is refunded in full.
+ */
+export async function completeStripePayment(sessionId) {
+  const payment = await readSession(sessionId);
+  if (payment.status !== "paid" || !payment.orderId || !payment.paymentIntentId) return { payment, order: null };
+
+  let order = await inTransaction(async (tx) => {
+    // The webhook and the return page may report it at the same moment.
+    await lock(tx, `order:${payment.orderId}`);
+    const found = await tx.order.findUnique({ where: { id: payment.orderId } });
+    if (!found) return null;
+    const { txn, created } = await recordStripeCharge(tx, found.id, payment);
+    if (created && normalizeStatus(found.status) === "to-pay") return confirmPayment(tx, found, txn);
+    return found;
+  });
+  if (!order) {
+    logger.error({ sessionId, orderId: payment.orderId }, "Stripe payment for an order that does not exist");
+    return { payment, order: null };
+  }
+
+  // Paid after the order was cancelled (its hold lapsed, or the shopper
+  // cancelled): the pieces may be gone, so the money goes back. Checked on
+  // every report, so a refund that failed once is made on the next one.
+  if (normalizeStatus(order.status) === "cancelled") {
+    const { refundable } = await paymentsFor(prisma, order.id);
+    if (refundable > 0) {
+      const reason = "Paid after the order was cancelled";
+      const providerRef = await refundAtProvider(prisma, order.id, refundable, reason);
+      await inTransaction(async (tx) => {
+        await refundPayment(tx, order.id, refundable, reason, providerRef);
+        await queueEmail(tx, {
+          type: "refund",
+          to: order.email,
+          subject: `Your refund for Belioras order ${order.id}`,
+          orderId: order.id,
+          data: { amount: refundable, creditNote: null, late: true },
+        });
+      });
+      logger.warn({ orderId: order.id, amount: refundable }, "Refunded a payment that arrived after its order was cancelled");
+    }
+    order = await prisma.order.findUnique({ where: { id: order.id } });
+  }
+  return { payment, order };
+}
+
+/**
+ * Where Stripe sends the shopper back: asks Stripe about the session itself
+ * (the webhook may not have arrived yet) and answers with the order.
+ */
+export async function confirmReturn(id, { sessionId }, who) {
+  await findFor(id, who);
+  if (sessionId && isStripeConfigured()) {
+    const { payment } = await completeStripePayment(sessionId);
+    if (payment.orderId !== id) throw new ApiError("No order matches those details.", 404);
+    return { order: present(await prisma.order.findUnique({ where: { id } })), payment: payment.status };
+  }
+  return { order: present(await prisma.order.findUnique({ where: { id } })), payment: "unpaid" };
+}
+
+/** A delayed method (a bank debit) failed after the shopper left Stripe's page. */
+async function stripePaymentFailed(sessionId) {
+  const payment = await readSession(sessionId);
+  const order = payment.orderId ? await prisma.order.findUnique({ where: { id: payment.orderId } }) : null;
+  if (!order || normalizeStatus(order.status) !== "to-pay") return;
+  await queueEmail(prisma, {
+    type: "payment-failed",
+    to: order.email,
+    subject: `Your payment for Belioras order ${order.id} didn't go through`,
+    orderId: order.id,
+    data: {},
+  });
+}
+
+/** One webhook event from Stripe, already verified. Unknown events are ignored. */
+export async function handleStripeEvent(event) {
+  const session = event.data?.object;
+  switch (event.type) {
+    case "checkout.session.completed":
+    case "checkout.session.async_payment_succeeded":
+      if (session?.payment_status === "paid") await completeStripePayment(session.id);
+      break;
+    case "checkout.session.async_payment_failed":
+      await stripePaymentFailed(session.id);
+      break;
+    default:
+      break;
+  }
 }
 
 /* ---------------------------------------------------------------- Refunds -- */
@@ -390,9 +536,12 @@ async function applyRefund(order, { lines = [], includeShipping = false, amount 
   if (!(total > 0)) throw new ApiError("Choose what to refund, or enter an amount.", 422);
   if (total > refundable + 0.001) throw new ApiError(`At most €${refundable.toFixed(2)} can be refunded on this order.`, 422);
 
-  // Pieces only go back on the shelf if they had left it. Before the money
-  // moves, so a restock that fails stops the refund rather than leaving the
-  // shelf short.
+  // The money goes back at Stripe first: if Stripe refuses, nothing here
+  // changes. Asking again after a later step fails gets the same refund back
+  // (see refundAtProvider), so it is never made twice.
+  const providerRef = await refundAtProvider(prisma, order.id, total, reason);
+
+  // Pieces only go back on the shelf if they had left it.
   if (restock && order.stockDeductedAt && chosen.length) {
     await orderMovements({ orderId: order.id, reason: "returned", lines: await stockLines(prisma, order, chosen) }, actor);
   }
@@ -400,7 +549,7 @@ async function applyRefund(order, { lines = [], includeShipping = false, amount 
   const settings = await getStoreSettings();
   const updated = await inTransaction(async (tx) => {
     const fresh = await tx.order.findUnique({ where: { id: order.id } });
-    const txn = await refundPayment(tx, order.id, total, reason);
+    const txn = await refundPayment(tx, order.id, total, reason, providerRef);
     const creditNote = {
       number: await nextCreditNoteNumber(tx, settings.invoice?.prefix || "INV"),
       at: new Date().toISOString(),
@@ -456,6 +605,13 @@ export async function cancelOrder(id, { reason }, who, actor = null, meta = {}) 
   const status = normalizeStatus(order.status);
   let result;
   if (status === "to-pay") {
+    // Close its Stripe page, unless the shopper has just paid on it.
+    if (order.paymentSessionId && isStripeConfigured()) {
+      if ((await expireSession(order.paymentSessionId)) === "complete") {
+        await completeStripePayment(order.paymentSessionId);
+        throw new ApiError("This order has just been paid, so it can't be cancelled here. Contact us if you'd like to cancel it.", 409);
+      }
+    }
     const saved = await inTransaction(async (tx) => {
       const updated = await tx.order.update({ where: { id }, data: { status: "cancelled", cancelReason: reason ?? null } });
       await queueEmail(tx, { type: "order-cancelled", to: order.email, subject: `Your Belioras order ${order.id} is cancelled`, orderId: order.id, data: { refunded: 0 } });

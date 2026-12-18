@@ -6,16 +6,25 @@ import {
   bestSellers,
   cancelMyOrder,
   checkout,
+  confirmPayment,
   getInvoice,
   getOrder,
   listMyOrders,
   paymentConfig,
   simulatePayment,
+  startPayment,
 } from "../controllers/orders.controller.js";
 import { validateCoupon } from "../controllers/sales.controller.js";
 import { authenticate, optionalAuthenticate } from "../middlewares/authenticate.js";
 import { requireBoundary } from "../middlewares/boundary.js";
-import { cancelSchema, checkoutSchema, simulatePaymentSchema, validateCouponSchema } from "../schemas/orders.schema.js";
+import {
+  cancelSchema,
+  checkoutSchema,
+  confirmPaymentSchema,
+  simulatePaymentSchema,
+  startPaymentSchema,
+  validateCouponSchema,
+} from "../schemas/orders.schema.js";
 
 /**
  * What a shopper does with orders. Guests may check out and follow an order
@@ -28,6 +37,8 @@ const router = Router();
 
 router.post("/checkout", optionalAuthenticate, validate(checkoutSchema), checkout);
 router.get("/checkout/payment-config", paymentConfig);
+router.post("/checkout/:id/pay", optionalAuthenticate, validate(startPaymentSchema), startPayment);
+router.post("/checkout/:id/confirm", optionalAuthenticate, validate(confirmPaymentSchema), confirmPayment);
 router.post("/checkout/:id/simulate-payment", optionalAuthenticate, validate(simulatePaymentSchema), simulatePayment);
 router.post("/coupons/validate", optionalAuthenticate, validate(validateCouponSchema), validateCoupon);
 router.get("/rankings/best-sellers", bestSellers);

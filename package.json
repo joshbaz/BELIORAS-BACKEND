@@ -18,6 +18,7 @@
     "db:push": "prisma db push",
     "db:generate": "prisma generate",
     "db:studio": "prisma db studio",
+    "mail:test": "node scripts/send-test-email.js",
     "seed:admin": "node scripts/seed-admin.js",
     "seed:size-guides": "node scripts/seed-size-guides.js",
     "seed:sizes": "node scripts/seed-sizes.js",
@@ -45,6 +46,7 @@
     "pino": "^10.3.1",
     "pino-http": "^11.0.0",
     "socket.io": "^4.8.3",
+    "stripe": "^23.3.0",
     "zod": "^4.6.5"
   },
   "devDependencies": {

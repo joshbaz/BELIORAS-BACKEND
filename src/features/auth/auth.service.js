@@ -132,9 +132,10 @@ const RESET_TTL_MINUTES = 60;
  * Starts a password reset. Always answers the same, whether or not the address
  * has an account, so the form cannot be used to find out who shops here.
  *
- * Only the token's hash is stored. The link goes out by email; until a mail
- * provider is connected it sits in the outbox, and outside production the
- * link is included there so the flow can be tested.
+ * Only the token's hash is stored. The link goes out by email through
+ * ZeptoMail straight away; the outbox records the email but, in production,
+ * not the link. Outside production the link is kept there too, so the flow
+ * can be tested without a mailbox.
  */
 export async function requestPasswordReset({ realm, email }, meta = {}) {
   const user = await prisma.user.findUnique({ where: { realm_email: { realm, email } } });
@@ -150,6 +151,8 @@ export async function requestPasswordReset({ realm, email }, meta = {}) {
     to: user.email,
     subject: "Reset your Belioras password",
     data: { expiresInMinutes: RESET_TTL_MINUTES, ...(env.NODE_ENV !== "production" ? { link } : {}) },
+    // Sent from memory and never stored in production: staff can read the outbox.
+    secret: { link },
   });
   await audit(user.id, realm, "PASSWORD_RESET_REQUEST", meta);
 }
@@ -429,6 +432,53 @@ export async function setStaffStatus(targetId, status, actor, meta = {}) {
     meta: { status, by: actor.id },
   });
   return publicUser(updated);
+}
+
+/**
+ * A temporary password that reads well aloud or in a message: three groups of
+ * four from an alphabet without look-alikes (no 0/O, 1/l/I), about 60 bits.
+ */
+function temporaryPassword() {
+  const alphabet = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKMNPQRSTUVWXYZ23456789";
+  const bytes = randomBytes(12);
+  const chars = [...bytes].map((b) => alphabet[b % alphabet.length]).join("");
+  return `${chars.slice(0, 4)}-${chars.slice(4, 8)}-${chars.slice(8, 12)}`;
+}
+
+/**
+ * Reset a colleague's forgotten password — for whoever may edit the team.
+ *
+ * The server chooses the temporary password (the person resetting never has
+ * to invent one), it is returned this once and only its hash is kept, and the
+ * account must replace it at the next sign-in, exactly as a new account does.
+ * Every session the account had ends now, so whoever knew the old password —
+ * or held a stolen session — is out.
+ *
+ * Refused for your own account (change it under Your account, which asks for
+ * the current one) and for the Administrator: anyone who can edit the team
+ * could otherwise take over the owner's account. The Administrator resets
+ * their own through "Forgot password" by email.
+ */
+export async function resetStaffPassword(targetId, actor, meta = {}) {
+  const target = await requireStaffTarget(targetId, actor);
+  if (target.role === ROLES.SUPER_ADMIN) {
+    throw new ApiError("The Administrator's password can't be reset here. They can use \"Forgot password\" on the sign-in page.", 403);
+  }
+  if (target.status === "suspended") {
+    throw new ApiError("Restore this account before resetting its password.", 409);
+  }
+
+  const password = temporaryPassword();
+  const updated = await prisma.user.update({
+    where: { id: target.id },
+    data: { passwordHash: await bcrypt.hash(password, SALT_ROUNDS), mustChangePassword: true },
+  });
+  await revokeAllFor(updated);
+  // Any reset link they asked for themselves is spent: this replaces it.
+  await prisma.passwordReset.updateMany({ where: { userId: target.id, usedAt: null }, data: { usedAt: new Date() } });
+
+  await audit(target.id, "staff", "STAFF_PASSWORD_RESET", { ...meta, meta: { by: actor.id } });
+  return { user: publicUser(updated), temporaryPassword: password };
 }
 
 /**
