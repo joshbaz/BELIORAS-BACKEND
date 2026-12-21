@@ -160,6 +160,9 @@ session and offers a retry. Only a 401 or 403 ends a session.
 | `POST` | `/admin/orders/:id/status` · `…/cancel` · `…/refund` · `…/resend-confirmation` | Bearer + role (support, staff, super-admin) | shipping takes stock off once (before the order is written); refunds issue numbered credit notes and can restock; nobody marks an order paid by hand |
 | `GET` · `POST` · `PATCH` · `DELETE` | `/admin/coupons[/:id]`, `GET /admin/coupons/stats` | staff, super-admin write; finance reads | uses counted from orders, never stored |
 | `GET` | `/admin/transactions?orderId` · `/admin/emails?orderId` | Bearer (+ role for transactions) | read-only history and the order email outbox |
+| `POST` | `/storefront/assistant/questions` | public, 30/min per address | `{ text, answered }` → `201`. A question a shopper asked Bella; `text` is trimmed and cut to 200 characters. Only the words, the outcome and the time are kept, newest 200 |
+| `GET` | `/admin/assistant/questions` | Bearer + `assistant:view` | `[{ id, text, answered, createdAt }]`, newest first |
+| `DELETE` | `/admin/assistant/questions/:id` | Bearer + `assistant:edit` | `204`; `404` when already gone |
 | `GET` | `/admin/emails/status` | Bearer | `{ connected }`: whether the server has a ZeptoMail token |
 | `POST` | `/admin/emails/:id/retry` | Bearer + `orders:edit` | puts a failed email back in the queue (409 unless it failed) |
 | `GET` · `PATCH` | `/admin/settings` | Bearer; `PATCH` super-admin | section-wise merge |

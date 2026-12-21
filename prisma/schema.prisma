@@ -669,3 +669,17 @@ model FreedId {
   @@index([kind])
   @@map("freed_ids")
 }
+
+/// A question a shopper asked Bella, the shopping assistant, and whether she
+/// could answer it — for Dashboard › Bella › Questions. Only the words, the
+/// outcome and the time: no address, account, name or contact (the shop tells
+/// shoppers so). The newest 200 are kept.
+model AssistantQuestion {
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  text      String
+  answered  Boolean
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+  @@map("assistant_questions")
+}

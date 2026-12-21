@@ -11,6 +11,7 @@ import { publicReviews } from "../routes/reviews.routes.js";
 import { publicMarketing } from "../routes/marketing.routes.js";
 import { publicModels } from "../routes/models.routes.js";
 import { publicHome } from "../routes/home.routes.js";
+import { publicAssistant } from "../routes/assistant.routes.js";
 import orderRoutes from "../routes/ordersPublic.routes.js";
 import { getSettings } from "../controllers/sales.controller.js";
 import productRoutes from "../routes/productsPublic.routes.js";
@@ -54,6 +55,7 @@ router.use(publicReviews);
 router.use(publicMarketing);
 router.use(publicModels);
 router.use(publicHome);
+router.use(publicAssistant);
 
 // The store settings the storefront shows: shipping zones, VAT, contact, copy.
 router.get("/settings", getSettings);

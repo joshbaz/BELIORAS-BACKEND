@@ -21,7 +21,7 @@ const SECTION = {
   SIZE_GUIDE_UPDATE: "sizes", SIZE_GUIDE_RESET: "sizes", SIZE_CREATE: "sizes", SIZE_RENAME: "sizes", SIZE_DELETE: "sizes", SIZE_RESET: "sizes", SIZE_REORDER: "sizes",
   CATEGORY_CREATE: "categories", CATEGORY_UPDATE: "categories", CATEGORY_DELETE: "categories", CATEGORY_REORDER: "categories", CATEGORY_RESET: "categories",
   COLOR_CREATE: "categories", COLOR_UPDATE: "categories", COLOR_DELETE: "categories", COLOR_RESET: "categories",
-  NAVIGATION_UPDATE: "mega-menu", NAVIGATION_RESET: "mega-menu", HOME_TILES_UPDATE: "home",
+  NAVIGATION_UPDATE: "mega-menu", NAVIGATION_RESET: "mega-menu", HOME_TILES_UPDATE: "home", ASSISTANT_QUESTION_DELETE: "assistant",
   PRODUCT_CREATE: "products", PRODUCT_UPDATE: "products", PRODUCT_DELETE: "products", PRODUCT_RESTORE: "products",
   STOCK_ADJUST: "inventory", STOCK_RECEIVE: "inventory", STOCK_ORDER: "orders", INVENTORY_SETTINGS: "inventory",
   ORDER_STATUS: "orders", ORDER_CANCEL: "orders", ORDER_REFUND: "orders", ORDER_RESEND: "orders",
@@ -64,6 +64,7 @@ export function describe(action, m = {}, subject = null) {
     case "SIZE_DELETE": return `Deleted size ${m.name}`;
     case "SIZE_RESET": return "Reset the size list";
     case "SIZE_REORDER": return "Reordered the size list";
+    case "ASSISTANT_QUESTION_DELETE": return "Deleted a question asked to Bella";
     case "CATEGORY_CREATE": return `Created category ${m.name}`;
     case "CATEGORY_UPDATE": return m.from && m.from !== m.to ? `Renamed category ${m.from} to ${m.to}` : `Updated category ${m.to ?? m.id}`;
     case "CATEGORY_DELETE": return `Deleted category ${m.name}`;
