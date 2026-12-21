@@ -36,12 +36,14 @@ function refusal(status, body) {
 
 /**
  * Send one email. Throws on failure so the caller can retry it.
- * @param {{ to: string, subject: string, html: string, text: string, replyTo?: string }} email
+ * @param {{ to: string, subject: string, html: string, text: string, replyTo?: string, from?: string }} email
+ *   `from` overrides MAIL_FROM (Customer Care writes from the support
+ *   address); it must be on a domain verified in the Mail Agent.
  * @returns {Promise<string>} ZeptoMail's request id
  */
-export async function sendMail({ to, subject, html, text, replyTo }) {
+export async function sendMail({ to, subject, html, text, replyTo, from }) {
   if (!isMailConfigured()) throw new Error("Email is not connected: set ZEPTOMAIL_TOKEN.");
-  const sender = parseAddress(env.MAIL_FROM);
+  const sender = parseAddress(from || env.MAIL_FROM);
   const reply = replyTo ? parseAddress(replyTo) : null;
   const response = await fetch(env.ZEPTOMAIL_API_URL, {
     method: "POST",

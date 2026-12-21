@@ -22,6 +22,7 @@ const SECTION = {
   CATEGORY_CREATE: "categories", CATEGORY_UPDATE: "categories", CATEGORY_DELETE: "categories", CATEGORY_REORDER: "categories", CATEGORY_RESET: "categories",
   COLOR_CREATE: "categories", COLOR_UPDATE: "categories", COLOR_DELETE: "categories", COLOR_RESET: "categories",
   NAVIGATION_UPDATE: "mega-menu", NAVIGATION_RESET: "mega-menu", HOME_TILES_UPDATE: "home", ASSISTANT_QUESTION_DELETE: "assistant",
+  SUPPORT_TAKE: "support", SUPPORT_STATUS: "support", SUPPORT_ASSIGN: "support", SUPPORT_REPLY: "support", SUPPORT_NOTE: "support", SUPPORT_ESCALATE: "support",
   PRODUCT_CREATE: "products", PRODUCT_UPDATE: "products", PRODUCT_DELETE: "products", PRODUCT_RESTORE: "products",
   STOCK_ADJUST: "inventory", STOCK_RECEIVE: "inventory", STOCK_ORDER: "orders", INVENTORY_SETTINGS: "inventory",
   ORDER_STATUS: "orders", ORDER_CANCEL: "orders", ORDER_REFUND: "orders", ORDER_RESEND: "orders",
@@ -65,6 +66,17 @@ export function describe(action, m = {}, subject = null) {
     case "SIZE_RESET": return "Reset the size list";
     case "SIZE_REORDER": return "Reordered the size list";
     case "ASSISTANT_QUESTION_DELETE": return "Deleted a question asked to Bella";
+    case "SUPPORT_TAKE": return `Took a customer request${m.name ? ` from ${m.name}` : ""}`;
+    case "SUPPORT_STATUS":
+      return m.to === "resolved"
+        ? `Resolved a customer request${m.name ? ` from ${m.name}` : ""}`
+        : m.to === "pending"
+          ? "Moved a customer request back to pending"
+          : `Moved a customer request to ${m.to}`;
+    case "SUPPORT_ASSIGN": return m.assignee ? `Gave a customer request to ${m.assignee}` : "Unassigned a customer request";
+    case "SUPPORT_REPLY": return `Replied to a customer request${m.name ? ` from ${m.name}` : ""}`;
+    case "SUPPORT_NOTE": return "Added a note to a customer request";
+    case "SUPPORT_ESCALATE": return "Escalated a customer request to management";
     case "CATEGORY_CREATE": return `Created category ${m.name}`;
     case "CATEGORY_UPDATE": return m.from && m.from !== m.to ? `Renamed category ${m.from} to ${m.to}` : `Updated category ${m.to ?? m.id}`;
     case "CATEGORY_DELETE": return `Deleted category ${m.name}`;

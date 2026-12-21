@@ -30,7 +30,7 @@ async function tokenFor(role) {
 before(async () => {
   agent = await api();
   const { prisma } = await import("../src/db/prisma.js");
-  for (const model of ["subscriber", "campaign", "contactMessage"]) await prisma[model].deleteMany();
+  for (const model of ["subscriber", "campaign", "contactMessage", "supportRequest"]) await prisma[model].deleteMany();
   await prisma.setting.deleteMany({ where: { id: "newsletter" } });
   await prisma.coupon.deleteMany({ where: { code: "WELCOME10" } });
   await prisma.coupon.create({ data: { id: "cw", code: "WELCOME10", type: "percent", value: 10 } });
@@ -97,12 +97,15 @@ describe("newsletter", () => {
 });
 
 describe("contact", () => {
-  it("keeps the message and queues it to client care", async () => {
+  it("keeps the message and puts it in the Customer Care inbox", async () => {
     const { prisma } = await import("../src/db/prisma.js");
     const res = await agent.post(`${SHOP}/contact`).send({ name: "Ada", email: "ada@example.com", subject: "Sizing", message: "Does it run small?" });
     assert.equal(res.status, 201);
-    const queued = await prisma.email.findMany({ where: { type: "contact-received" } });
-    assert.ok(queued.some((e) => e.data?.replyTo === "ada@example.com"));
+    const request = await prisma.supportRequest.findFirst({ where: { email: "ada@example.com" }, orderBy: { createdAt: "desc" } });
+    assert.equal(request.source, "contact");
+    assert.equal(request.subject, "Sizing");
+    const queued = (await prisma.email.findMany({ where: { type: { in: ["support-new", "support-ack"] } } })).filter((e) => e.data?.requestId === request.id);
+    assert.deepEqual(queued.map((e) => e.type).sort(), ["support-ack", "support-new"]);
     const inbox = (await agent.get(`${ADMIN}/contact/messages`).set("Authorization", auth.support)).body.data;
     assert.equal(inbox[0].message, "Does it run small?");
     assert.equal((await agent.post(`${SHOP}/contact`).send({ name: "", email: "x@example.com", message: "" })).status, 400);

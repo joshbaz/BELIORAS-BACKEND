@@ -160,6 +160,13 @@ session and offers a retry. Only a 401 or 403 ends a session.
 | `POST` | `/admin/orders/:id/status` · `…/cancel` · `…/refund` · `…/resend-confirmation` | Bearer + role (support, staff, super-admin) | shipping takes stock off once (before the order is written); refunds issue numbered credit notes and can restock; nobody marks an order paid by hand |
 | `GET` · `POST` · `PATCH` · `DELETE` | `/admin/coupons[/:id]`, `GET /admin/coupons/stats` | staff, super-admin write; finance reads | uses counted from orders, never stored |
 | `GET` | `/admin/transactions?orderId` · `/admin/emails?orderId` | Bearer (+ role for transactions) | read-only history and the order email outbox |
+| `POST` | `/storefront/support/requests` | public, 10 per 15 min per address | `{ name, email, orderNumber?, message, transcript?, page?, source }` → `201 { id, status, createdAt }`. A customer asking for a person (Bella's handover). Emails support (reply-to the customer) and acknowledges the customer. `POST /storefront/contact` creates one too, with `source: "contact"` |
+| `GET` | `/admin/support/requests?status&q` | Bearer + `support:view` | newest first, without `transcript`, `replies`, `notes`; `q` searches name, email and order |
+| `GET` | `/admin/support/requests/:id` | Bearer + `support:view` | one request in full |
+| `PATCH` | `/admin/support/requests/:id` | Bearer + `support:edit` | `{ status?, assigneeId? }`; status `pending` · `handling` · `resolved` · `escalated` |
+| `POST` | `/admin/support/requests/:id/replies` | Bearer + `support:edit` | `{ body }`: emailed to the customer from the support address, kept on the request; a pending request becomes `handling` |
+| `POST` | `/admin/support/requests/:id/notes` | Bearer + `support:edit` | `{ body }`: internal, never emailed |
+| `POST` | `/admin/support/requests/:id/escalate` | Bearer + `support:edit` | `{ note }`: emails management (Settings › contact › general) the whole request; status `escalated` |
 | `POST` | `/storefront/assistant/questions` | public, 30/min per address | `{ text, answered }` → `201`. A question a shopper asked Bella; `text` is trimmed and cut to 200 characters. Only the words, the outcome and the time are kept, newest 200 |
 | `GET` | `/admin/assistant/questions` | Bearer + `assistant:view` | `[{ id, text, answered, createdAt }]`, newest first |
 | `DELETE` | `/admin/assistant/questions/:id` | Bearer + `assistant:edit` | `204`; `404` when already gone |

@@ -17,6 +17,7 @@ import activityRoutes from "../routes/activity.routes.js";
 import { adminModels } from "../routes/models.routes.js";
 import { adminHome } from "../routes/home.routes.js";
 import { adminAssistant } from "../routes/assistant.routes.js";
+import { adminSupport } from "../routes/support.routes.js";
 import roleRoutes from "../routes/roles.routes.js";
 import orderRoutes from "../routes/orders.routes.js";
 import salesRoutes from "../routes/sales.routes.js";
@@ -73,6 +74,7 @@ router.use(roleRoutes);
 router.use(adminModels);
 router.use(adminHome);
 router.use(adminAssistant);
+router.use(adminSupport);
 
 // The Activity page, from the server's audit log.
 router.use(activityRoutes);

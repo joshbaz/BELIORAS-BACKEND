@@ -683,3 +683,33 @@ model AssistantQuestion {
   @@index([createdAt])
   @@map("assistant_questions")
 }
+
+/// A customer asking for a person: from Bella's "Speak to Customer Care" form
+/// or the contact page (client docs/16). Worked in Dashboard › Customer Care:
+/// pending → handling → resolved, or escalated to management. `transcript`,
+/// `replies` and `notes` are lists kept on the request:
+///   transcript: [{ role: "customer" | "assistant", name, text }]
+///   replies:    [{ id, body, author: { id, name }, createdAt }]  (emailed)
+///   notes:      [{ id, body, author: { id, name }, createdAt, escalation? }]  (internal)
+model SupportRequest {
+  id          String   @id @default(auto()) @map("_id") @db.ObjectId
+  source      String
+  status      String   @default("pending")
+  name        String
+  email       String
+  orderNumber String?
+  orderId     String?
+  subject     String?
+  message     String
+  page        String?
+  transcript  Json
+  replies     Json
+  notes       Json
+  assigneeId  String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([status, createdAt])
+  @@index([createdAt])
+  @@map("support_requests")
+}

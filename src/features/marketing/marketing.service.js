@@ -9,7 +9,7 @@ import { ApiError } from "../../core/ApiError.js";
 import { env } from "../../config/index.js";
 import { audit } from "../audit/audit.js";
 import { queueEmail } from "../emails/emails.service.js";
-import { getStoreSettings } from "../settings/settings.service.js";
+import { createRequest } from "../support/support.service.js";
 
 /**
  * The Belioras Letter — its audience, campaigns and welcome email — and the
@@ -271,13 +271,9 @@ export async function sendContactMessage({ name, email, subject, message }) {
   const entry = await prisma.contactMessage.create({
     data: { name: name.trim(), email: email.trim().toLowerCase(), subject: subject?.trim() || "General", message: message.trim() },
   });
-  const settings = await getStoreSettings();
-  await queueEmail(prisma, {
-    type: "contact-received",
-    to: settings.contact?.support ?? "support@belioras.com",
-    subject: `Contact form: ${entry.subject} — ${entry.name}`,
-    data: { replyTo: entry.email, message: entry.message },
-  });
+  // Into the Customer Care inbox too (client docs/16), which emails support
+  // and acknowledges the customer, so the team works every message in one place.
+  await createRequest({ source: "contact", name: entry.name, email: entry.email, subject: entry.subject, message: entry.message });
   return { status: "queued", entry: { ...entry, receivedAt: entry.createdAt.toISOString() } };
 }
 

@@ -11,6 +11,7 @@ import { initSocket } from "./sockets/index.js";
 import { expireUnpaidOrders } from "./features/orders/orders.service.js";
 import { sendDueCampaigns } from "./features/marketing/marketing.service.js";
 import { deliverQueued } from "./features/emails/emails.service.js";
+import { remindPending } from "./features/support/support.service.js";
 import { isMailConfigured } from "./features/emails/mailer.js";
 
 const app = createApp();
@@ -50,11 +51,13 @@ async function main() {
   //   - unpaid orders past their payment window are marked cancelled and the
   //     shopper told (their stock is already back on sale — holds lapse by time);
   //   - scheduled newsletter campaigns that are due are sent;
+  //   - once a day, Customer Care is reminded of requests pending over 24 hours;
   //   - the email outbox is sent (queued emails, and failed ones due a retry).
   const sweep = () =>
     Promise.all([
       expireUnpaidOrders().then((ids) => ids.length && logger.info({ ids }, "Expired unpaid orders")),
       sendDueCampaigns().then((ids) => ids.length && logger.info({ ids }, "Sent scheduled campaigns")),
+      remindPending().then((n) => n && logger.info({ pending: n }, "Reminded Customer Care of waiting requests")),
     ])
       .then(() => deliverQueued())
       .then((n) => n && logger.info({ sent: n }, "Sent emails"))

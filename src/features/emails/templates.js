@@ -126,6 +126,50 @@ async function loadOrder(id) {
   return id ? prisma.order.findUnique({ where: { id } }) : null;
 }
 
+/* ------------------------------------------------------- Customer Care -- */
+
+/** A request, read when its email goes out; a deleted one has nothing to send. */
+async function loadRequest(id) {
+  const r = id ? await prisma.supportRequest.findUnique({ where: { id } }) : null;
+  if (!r) throw Object.assign(new Error("The customer request no longer exists."), { permanent: true });
+  return r;
+}
+
+const careFrom = (store) => `Belioras Customer Care <${store.contact?.support || "support@belioras.com"}>`;
+const requestLink = (id) => url(`/dashboard/support?request=${encodeURIComponent(id)}`);
+const quote = (html) => `<div style="margin:16px 0;padding:14px 16px;border-left:2px solid ${C.goldLine};background:${C.page}">${html}</div>`;
+const sourceName = (r) => (r.source === "bella" ? "the chat with Bella" : "the contact page");
+
+/** Who, how to reach them, which order — as fact rows. */
+const requestFacts = (r) =>
+  facts([
+    ["Name", r.name],
+    ["Email", r.email],
+    ["Order", r.orderId ?? r.orderNumber],
+    ["Subject", r.subject],
+    ["Sent from", r.page ? `${sourceName(r)}, ${r.page}` : sourceName(r)],
+  ]);
+
+function transcriptBlock(lines = []) {
+  if (!lines.length) return { html: "", text: null };
+  const html =
+    `<p style="margin:20px 0 6px;${sans};font-size:11px;letter-spacing:0.18em;text-transform:uppercase;color:${C.soft}">The conversation with Bella</p>` +
+    quote(lines.map((l) => `<p style="margin:0 0 8px;${sans};font-size:13px;line-height:1.55;color:${C.espresso}"><strong>${esc(l.name)}:</strong> ${esc(l.text)}</p>`).join(""));
+  return { html, text: ["The conversation with Bella:", ...lines.map((l) => `${l.name}: ${l.text}`)].join("\n") };
+}
+
+function threadBlock(r) {
+  const items = [
+    ...(r.replies ?? []).map((x) => ({ ...x, kind: "Reply" })),
+    ...(r.notes ?? []).map((x) => ({ ...x, kind: x.escalation ? "Escalation note" : "Note" })),
+  ].sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
+  if (!items.length) return { html: "", text: null };
+  const html =
+    `<p style="margin:20px 0 6px;${sans};font-size:11px;letter-spacing:0.18em;text-transform:uppercase;color:${C.soft}">Replies and notes so far</p>` +
+    items.map((x) => quote(`<p style="margin:0 0 6px;${sans};font-size:11px;color:${C.soft}">${esc(x.kind)} · ${esc(x.author?.name ?? "")}</p>${paragraphs(x.body)}`)).join("");
+  return { html, text: items.map((x) => `${x.kind} (${x.author?.name ?? ""}): ${x.body}`).join("\n\n") };
+}
+
 const templates = {
   async "order-confirmation"(e) {
     const order = await loadOrder(e.orderId);
@@ -240,6 +284,94 @@ const templates = {
     };
   },
 
+  async "support-new"(e) {
+    const r = await loadRequest(e.data.requestId);
+    const heading = "A customer is asking for a person";
+    const intro = `${r.name} wrote through ${sourceName(r)}.`;
+    const convo = transcriptBlock(r.transcript);
+    return {
+      heading,
+      preheader: r.message.slice(0, 120),
+      body: p(intro) + requestFacts(r) + quote(paragraphs(r.message)) + convo.html + button("Open in the dashboard", requestLink(r.id)) + p("Replying to this email answers the customer directly, but replies sent from the dashboard are kept with the request."),
+      text: plain(heading, intro, `Email: ${r.email}`, r.orderNumber && `Order: ${r.orderId ?? r.orderNumber}`, r.message, convo.text, `Open it: ${requestLink(r.id)}`),
+      replyTo: r.email,
+    };
+  },
+
+  async "support-ack"(e, store) {
+    const r = await loadRequest(e.data.requestId);
+    const heading = `Thank you, ${String(r.name).split(" ")[0]}`;
+    const intro = "Our Customer Care team has your request and will reply within one working day.";
+    return {
+      heading,
+      preheader: intro,
+      body: p(intro) + p("For reference, this is what you sent:") + quote(paragraphs(r.message)) + p("If there's anything to add, simply reply to this email."),
+      text: plain(heading, intro, "What you sent:", r.message),
+      from: careFrom(store),
+      replyTo: store.contact?.support,
+    };
+  },
+
+  async "support-reply"(e, store) {
+    const r = await loadRequest(e.data.requestId);
+    const reply = (r.replies ?? []).find((x) => x.id === e.data.replyId);
+    if (!reply) throw Object.assign(new Error("The reply is no longer on the request."), { permanent: true });
+    const heading = `Hello ${String(r.name).split(" ")[0]}`;
+    return {
+      heading,
+      preheader: reply.body.slice(0, 120),
+      body:
+        paragraphs(reply.body) +
+        p(`${reply.author?.name ?? "Belioras"} · Belioras Customer Care`) +
+        `<p style="margin:24px 0 6px;${sans};font-size:11px;letter-spacing:0.18em;text-transform:uppercase;color:${C.soft}">Your message</p>` +
+        quote(paragraphs(r.message)),
+      text: plain(reply.body, `${reply.author?.name ?? "Belioras"}, Belioras Customer Care`, "Your message:", r.message),
+      from: careFrom(store),
+      replyTo: store.contact?.support,
+    };
+  },
+
+  async "support-escalation"(e, store) {
+    const r = await loadRequest(e.data.requestId);
+    const note = (r.notes ?? []).find((x) => x.id === e.data.noteId);
+    const heading = "A customer request needs management";
+    const why = note ? `${note.author?.name ?? "Customer Care"} escalated it: ${note.body}` : "Customer Care escalated it.";
+    const convo = transcriptBlock(r.transcript);
+    const thread = threadBlock(r);
+    return {
+      heading,
+      preheader: why.slice(0, 120),
+      body: quote(paragraphs(why)) + requestFacts(r) + p("The customer's message:") + quote(paragraphs(r.message)) + convo.html + thread.html + button("Open in the dashboard", requestLink(r.id)),
+      text: plain(heading, why, `From: ${r.name} <${r.email}>`, r.message, convo.text, thread.text, `Open it: ${requestLink(r.id)}`),
+      replyTo: store.contact?.support,
+    };
+  },
+
+  async "support-reminder"(e) {
+    const ids = Array.isArray(e.data.requestIds) ? e.data.requestIds : [];
+    const rows = ids.length ? await prisma.supportRequest.findMany({ where: { id: { in: ids }, status: "pending" }, orderBy: { createdAt: "asc" } }) : [];
+    if (!rows.length) throw Object.assign(new Error("Every request in this reminder has been picked up."), { permanent: true });
+    const heading = "Customer requests still waiting";
+    const intro = `${rows.length} ${rows.length === 1 ? "request has" : "requests have"} been pending for more than a day.`;
+    const list =
+      `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:18px 0;border-top:1px solid ${C.rule}">` +
+      rows
+        .map(
+          (r) =>
+            `<tr><td style="padding:10px 0;border-bottom:1px solid ${C.rule};${sans};font-size:13px;color:${C.espresso}">${esc(r.name)}` +
+            `<br><span style="font-size:12px;color:${C.soft}">${esc(r.message.slice(0, 90))}</span></td>` +
+            `<td align="right" style="padding:10px 0;border-bottom:1px solid ${C.rule};${sans};font-size:12px"><a href="${esc(requestLink(r.id))}" style="color:${C.gold}">Open</a></td></tr>`,
+        )
+        .join("") +
+      `</table>`;
+    return {
+      heading,
+      preheader: intro,
+      body: p(intro) + list + button("Open Customer Care", url("/dashboard/support")),
+      text: plain(heading, intro, rows.map((r) => `${r.name}: ${requestLink(r.id)}`).join("\n")),
+    };
+  },
+
   async "contact-received"(e) {
     const heading = "New message from the contact form";
     const from = `From: ${e.data.replyTo}`;
@@ -272,5 +404,6 @@ export async function renderEmail(email, secret) {
     html: layout({ ...out, store }),
     text: out.text,
     replyTo: out.replyTo ?? env.MAIL_REPLY_TO ?? store.contact?.support,
+    ...(out.from ? { from: out.from } : {}),
   };
 }
