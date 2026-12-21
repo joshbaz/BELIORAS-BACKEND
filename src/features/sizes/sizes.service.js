@@ -132,6 +132,27 @@ export async function createSize({ name, id }, actor, meta = {}) {
   return present(record);
 }
 
+/**
+ * Puts the list in a new display order: every id, each once. Ids never
+ * change; only each size's position does. A list that no longer matches what
+ * is stored (a size added or deleted meanwhile, or a repeat) is refused with
+ * 422, so a stale dashboard cannot drop or duplicate a size.
+ */
+export async function reorderSizes({ ids }, actor, meta = {}) {
+  const live = (await prisma.size.findMany({ select: { id: true } })).map((s) => s.id);
+  const sent = new Set(ids);
+  const known = new Set(live);
+  if (sent.size !== ids.length) throw new ApiError("Each size can appear only once in the new order.", 422);
+  const unknown = ids.filter((id) => !known.has(id));
+  if (unknown.length) throw new ApiError(`These sizes no longer exist: ${unknown.join(", ")}. Reload and try again.`, 422);
+  const missing = live.filter((id) => !sent.has(id));
+  if (missing.length) throw new ApiError(`The new order leaves out: ${missing.join(", ")}. Reload and try again.`, 422);
+
+  await prisma.$transaction(ids.map((id, position) => prisma.size.update({ where: { id }, data: { position } })));
+  await audit(actor.id, "staff", "SIZE_REORDER", { ...meta, meta: { ids } });
+  return listSizes();
+}
+
 /** Changes the display name and nothing else. The id is not a parameter here, and that is the guarantee. */
 export async function renameSize(id, { name }, actor, meta = {}) {
   const current = await prisma.size.findUnique({ where: { id } });

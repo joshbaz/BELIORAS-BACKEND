@@ -45,6 +45,14 @@ export const createSizeSchema = z.object({
  * the extra key instead means a client that tries to re-point a size's id (and
  * with it every stock row and every `?size=` URL carrying it) is told so.
  */
+/**
+ * The body of a `PUT /taxonomy/sizes/order`: every size id, in the new
+ * display order. The service checks it is exactly the stored list.
+ */
+export const reorderSizesSchema = z
+  .object({ ids: z.array(sizeIdSchema).min(1, "Send every size id, in the new order.").max(500) })
+  .strict();
+
 export const renameSizeSchema = z
   .object({ name: sizeName })
   .strict();

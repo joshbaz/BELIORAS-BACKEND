@@ -7,12 +7,13 @@ import {
   getSize,
   listSizes,
   renameSize,
+  reorderSizes,
   resetSizes,
 } from "../controllers/sizes.controller.js";
 import { authenticate } from "../middlewares/authenticate.js";
 import { requireBoundary } from "../middlewares/boundary.js";
 import { requireAccess } from "../middlewares/requireAccess.js";
-import { createSizeSchema, renameSizeSchema } from "../schemas/sizes.schema.js";
+import { createSizeSchema, renameSizeSchema, reorderSizesSchema } from "../schemas/sizes.schema.js";
 
 /**
  * The size list, as the dashboard edits it.
@@ -67,6 +68,11 @@ const mayEditSizes = requireAccess("sizes:edit");
 // Declared before `/:id` so a reset cannot be read as a size whose id is
 // literally "reset".
 router.post("/reset", authenticate, requireBoundary, mayEditSizes, resetSizes);
+// The display order, as one write of every id (same contract as categories).
+router.put("/order", authenticate, requireBoundary, mayEditSizes, (req, res, next) => {
+  req.body = reorderSizesSchema.parse(req.body);
+  next();
+}, reorderSizes);
 
 router.post("/", authenticate, requireBoundary, mayEditSizes, validateCreate, createSize);
 router.patch("/:id", authenticate, requireBoundary, mayEditSizes, validateRename, renameSize);

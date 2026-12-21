@@ -109,14 +109,41 @@ const productPageSchema = z
     returns: policyText("Return & Refund"),
     responsible: policyText("Responsible Production"),
     show: z.record(z.string().max(40), z.boolean()).optional(),
+    // Dashboard › Product page: every row under Add to bag, in display order
+    // (client docs/14 §9a). Ids are stable; added rows get "row-…".
+    rows: z
+      .array(
+        z.object({
+          id: z.string().trim().min(1).max(40),
+          kind: z.enum(["shipping", "returns", "text"], { message: "Choose what the row shows." }),
+          title: z.string().trim().max(40, "Keep each row title to 40 characters."),
+          icon: z.enum(["info", "card", "truck", "return", "globe", "clock", "gift", "heart", "sparkles", "shield", "leaf"], { message: "Choose one of the row icons." }),
+          text: z.string().max(4000, "Keep each row's text to 4000 characters."),
+          show: z.boolean(),
+        }),
+      )
+      .max(10, "Up to 10 rows.")
+      .refine((rows) => new Set(rows.map((r) => r.id)).size === rows.length, "Each row needs its own id.")
+      .optional(),
   })
   .loose();
+
+/** Dashboard › Bella: the shopping assistant (client docs/15 §1). Public: nothing in it is private. */
+const assistantSchema = z.object({
+  enabled: z.boolean(),
+  name: z.string().trim().min(1, "Give the assistant a name.").max(24, "Keep the name to 24 characters."),
+  greeting: z.string().trim().max(240, "Keep the greeting to 240 characters."),
+  tone: z.enum(["playful", "balanced", "straight"], { message: "Choose a tone." }),
+  chips: z.array(z.string().trim().min(1).max(40, "Keep each suggestion to 40 characters.")).max(6, "Up to 6 suggestions."),
+});
 
 /** `PATCH /settings`: whole sections, merged key by key. */
 export const settingsPatchSchema = z
   .record(z.string().max(60), z.unknown())
   .superRefine((patch, ctx) => {
-    if (patch.productPage === undefined) return;
-    const result = productPageSchema.safeParse(patch.productPage);
-    for (const issue of result.error?.issues ?? []) ctx.addIssue({ ...issue, path: ["productPage", ...issue.path] });
+    for (const [key, schema] of [["productPage", productPageSchema], ["assistant", assistantSchema]]) {
+      if (patch[key] === undefined) continue;
+      const result = schema.safeParse(patch[key]);
+      for (const issue of result.error?.issues ?? []) ctx.addIssue({ ...issue, path: [key, ...issue.path] });
+    }
   });

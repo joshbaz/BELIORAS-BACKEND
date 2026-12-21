@@ -49,6 +49,11 @@ export async function deleteSize(req, res) {
   res.json({ data: await sizes.deleteSize(req.params.id, req.user, requestMeta(req)) });
 }
 
+/** A new display order: every id, in order. */
+export async function reorderSizes(req, res) {
+  res.json({ data: await sizes.reorderSizes(req.body, req.user, requestMeta(req)) });
+}
+
 /** Puts the list back to the shipped twelve. */
 export async function resetSizes(req, res) {
   res.json({ data: await sizes.resetSizes(req.user, requestMeta(req)) });

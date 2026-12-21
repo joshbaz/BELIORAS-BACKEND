@@ -15,12 +15,16 @@ export const SECTIONS = [
   { id: "mega-menu" },
   { id: "reviews" },
   { id: "orders" },
+  // Customer Care: requests customers send for a person (client docs/16).
+  { id: "support" },
   { id: "transactions", readOnly: true },
   { id: "customers", readOnly: true },
   { id: "reports", readOnly: true },
   { id: "discounts" },
   { id: "home" },
   { id: "newsletter" },
+  // Bella, the shopping assistant: her settings and the questions shoppers ask (client docs/15).
+  { id: "assistant" },
   { id: "team" },
   { id: "activity", readOnly: true },
   { id: "shipping" },

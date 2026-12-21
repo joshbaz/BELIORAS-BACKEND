@@ -39,6 +39,15 @@ export async function getStoreSettings(db = prisma) {
  * from their defaults the same way. Runs on read, so live data needs no
  * separate migration step.
  */
+/** The four rows every product page shipped with, in their order, from the older fields. */
+const STANDARD_ROWS = [
+  { id: "shipping", kind: "shipping", title: "Shipping Policy", icon: "truck" },
+  { id: "preOrder", kind: "text", title: "Pre-Order Policy", icon: "clock" },
+  { id: "returns", kind: "returns", title: "Return & Refund Policy", icon: "return" },
+  { id: "responsible", kind: "text", title: "Responsible Production", icon: "leaf" },
+];
+const standardRows = (page) => STANDARD_ROWS.map((r) => ({ ...r, text: String(page?.[r.id] ?? ""), show: page?.show?.[r.id] !== false }));
+
 async function upgrade(value, db) {
   let next = value;
 
@@ -47,6 +56,12 @@ async function upgrade(value, db) {
   // once the server has returned it, so a missing one could never be saved.
   const missing = Object.keys(SEED).filter((key) => next[key] === undefined);
   if (missing.length) next = { ...next, ...Object.fromEntries(missing.map((key) => [key, SEED[key]])) };
+
+  // The product page's rows as one ordered list (December 2026), built from
+  // the four texts saved before it existed, so no wording is lost.
+  if (next.productPage && !Array.isArray(next.productPage.rows)) {
+    next = { ...next, productPage: { ...next.productPage, rows: standardRows(next.productPage) } };
+  }
 
   if (next.invoice?.sellerName === undefined) {
     const shown = next.gpsr?.manufacturer;

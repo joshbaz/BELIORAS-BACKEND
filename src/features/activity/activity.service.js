@@ -18,7 +18,7 @@ const SECTION = {
   LOGIN: "auth", LOGIN_FAILED: "auth", LOGOUT: "auth", LOGOUT_ALL: "auth", PASSWORD_CHANGE: "auth",
   PASSWORD_RESET_REQUEST: "auth", PASSWORD_RESET: "auth", PROFILE_UPDATE: "auth", PREFERENCES_UPDATE: "auth", REGISTER: "auth",
   STAFF_CREATE: "team", STAFF_ROLE_CHANGE: "team", STAFF_STATUS_CHANGE: "team", STAFF_PASSWORD_RESET: "team", ROLE_CREATE: "team", ROLE_UPDATE: "team", ROLE_DELETE: "team",
-  SIZE_GUIDE_UPDATE: "sizes", SIZE_GUIDE_RESET: "sizes", SIZE_CREATE: "sizes", SIZE_RENAME: "sizes", SIZE_DELETE: "sizes", SIZE_RESET: "sizes",
+  SIZE_GUIDE_UPDATE: "sizes", SIZE_GUIDE_RESET: "sizes", SIZE_CREATE: "sizes", SIZE_RENAME: "sizes", SIZE_DELETE: "sizes", SIZE_RESET: "sizes", SIZE_REORDER: "sizes",
   CATEGORY_CREATE: "categories", CATEGORY_UPDATE: "categories", CATEGORY_DELETE: "categories", CATEGORY_REORDER: "categories", CATEGORY_RESET: "categories",
   COLOR_CREATE: "categories", COLOR_UPDATE: "categories", COLOR_DELETE: "categories", COLOR_RESET: "categories",
   NAVIGATION_UPDATE: "mega-menu", NAVIGATION_RESET: "mega-menu", HOME_TILES_UPDATE: "home",
@@ -63,6 +63,7 @@ export function describe(action, m = {}, subject = null) {
     case "SIZE_RENAME": return `Renamed size ${m.from} to ${m.to}`;
     case "SIZE_DELETE": return `Deleted size ${m.name}`;
     case "SIZE_RESET": return "Reset the size list";
+    case "SIZE_REORDER": return "Reordered the size list";
     case "CATEGORY_CREATE": return `Created category ${m.name}`;
     case "CATEGORY_UPDATE": return m.from && m.from !== m.to ? `Renamed category ${m.from} to ${m.to}` : `Updated category ${m.to ?? m.id}`;
     case "CATEGORY_DELETE": return `Deleted category ${m.name}`;

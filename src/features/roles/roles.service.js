@@ -41,9 +41,38 @@ async function ensureSeeded() {
   }
 }
 
+/**
+ * Sections added after a database was seeded reach the shipped roles once:
+ * each upgrade runs a single time, recorded in `Counter`, so a level an
+ * administrator later takes away stays taken away.
+ */
+const UPGRADES = [
+  // December 2026: Customer Care. The shipped Customer support role handles it.
+  { id: "upgrade:roles:support-section", roleId: "support", grant: { support: "edit" } },
+];
+
+async function applyUpgrades() {
+  for (const u of UPGRADES) {
+    if (await prisma.counter.findUnique({ where: { id: u.id } })) continue;
+    const role = await prisma.role.findUnique({ where: { id: u.roleId } });
+    if (role && !role.locked) {
+      await prisma.role.update({ where: { id: role.id }, data: { permissions: { ...(role.permissions ?? {}), ...u.grant } } });
+    }
+    await prisma.counter.upsert({ where: { id: u.id }, create: { id: u.id, value: 1 }, update: {} });
+  }
+}
+
+let upgraded = null;
+
 async function rolesById() {
   if (cache.byId && Date.now() - cache.at < TTL_MS) return cache.byId;
   await ensureSeeded();
+  // Once per process; a failure is retried on the next read.
+  upgraded ??= applyUpgrades().catch((err) => {
+    upgraded = null;
+    throw err;
+  });
+  await upgraded;
   const rows = await prisma.role.findMany();
   cache = { at: Date.now(), byId: new Map(rows.map((r) => [r.id, r])) };
   return cache.byId;
